@@ -200,7 +200,8 @@
 
 	"task_board": {
 		"empty_board_warning": "Esto vaciaría todas las tareas del tablero. ¿Está seguro?",
-		"empty_board_confirm_btn": "Vaciar tablero"
+		"empty_board_confirm_btn": "Vaciar tablero",
+		"not_loaded_error": "El tablero todavía no terminó de cargar. Probá de nuevo en un momento."
 	},
 
 	"subtasks": {

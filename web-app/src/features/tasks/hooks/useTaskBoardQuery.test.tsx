@@ -19,8 +19,11 @@ vi.mock('sonner', () => ({
 
 // Mock liviano de la barrel: evita arrastrar AuthCard real (que pega a Better
 // Auth) solo para leer useSession/useBoardId en este hook.
+const loggedIn = { session: { user: { id: 'u1' } }, isLoading: false }
+const auth = vi.hoisted(() => ({ current: {} as { session: unknown; isLoading: boolean } }))
+
 vi.mock('@/features/auth', async () => ({
-	useSession: () => ({ session: { user: { id: 'u1' } }, isLoading: false }),
+	useSession: () => auth.current,
 	useBoardId: (await import('@/features/auth/state/store')).useBoardId,
 }))
 
@@ -33,6 +36,8 @@ describe('useTaskBoardQuery', () => {
 		vi.mocked(fetchTaskBoard).mockClear()
 		vi.mocked(saveTaskBoard).mockClear()
 		vi.mocked(toast.warning).mockClear()
+		vi.mocked(toast.error).mockClear()
+		auth.current = loggedIn
 		useBoardId.setState({ board_id: '' })
 	})
 
@@ -231,5 +236,54 @@ describe('useTaskBoardQuery', () => {
 		expect(vi.mocked(saveTaskBoard).mock.calls[1][0]).toEqual(
 			expect.objectContaining({ taskBoard: second, previous: first })
 		)
+	})
+
+	it('no guarda cambios mientras el tablero no cargó y avisa al usuario', async () => {
+		// El server nunca responde y el tablero queda sin cargar como en una pestaña restaurada en segundo plano
+		vi.mocked(fetchTaskBoard).mockImplementation(() => new Promise(() => {}))
+
+		const queryClient = new QueryClient()
+		const wrapper = ({ children }: { children: ReactNode }) => (
+			<QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+		)
+
+		const { result } = renderHook(() => useTaskBoardQuery(), { wrapper })
+
+		act(() => {
+			useBoardId.getState().setBoardId('board-not-loaded')
+		})
+		await waitFor(() => expect(fetchTaskBoard).toHaveBeenCalled())
+
+		// Es lo que manda crear una tarea cuando la UI no muestra tareas
+		act(() => {
+			result.current.updateTaskBoard([[{ id: 't-new', descriptionText: 'Nueva' }], [], []])
+		})
+
+		await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
+		expect(saveTaskBoard).not.toHaveBeenCalled()
+		expect(result.current.taskBoard).toBeNull()
+	})
+
+	it('con la sesión todavía cargando no lee el tablero de invitado', async () => {
+		auth.current = { session: null, isLoading: true }
+
+		const queryClient = new QueryClient()
+		const wrapper = ({ children }: { children: ReactNode }) => (
+			<QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+		)
+
+		const { rerender } = renderHook(() => useTaskBoardQuery(), { wrapper })
+
+		act(() => {
+			useBoardId.getState().setBoardId('board-of-logged-user')
+		})
+
+		auth.current = loggedIn
+		rerender()
+
+		await waitFor(() =>
+			expect(fetchTaskBoard).toHaveBeenCalledWith(loggedIn.session, 'board-of-logged-user')
+		)
+		expect(fetchTaskBoard).not.toHaveBeenCalledWith(null, 'board-of-logged-user')
 	})
 })
