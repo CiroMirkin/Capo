@@ -49,6 +49,11 @@ export async function saveTaskBoard({
 		)
 			throw new Error('El tablero ya tiene el máximo de columnas.')
 
+		// Un cliente que manda placeholders sobre un tablero con columnas no cargó el tablero real y como los placeholders se resuelven por posición se renombrarían las columnas y se borrarían las demás junto con todas sus tareas
+		const hasPlaceholderColumns = taskBoard.some((c) => DEFAULT_COLUMN_IDS.includes(c.id))
+		if (hasPlaceholderColumns && persistedColumnCount > 0)
+			throw new Error('El tablero no está sincronizado. Recargá la página.')
+
 		// Upsert columns and their tasks, tracking the real column IDs we keep.
 		const persistedColumnIds: string[] = []
 		const tasksToUpsert: { task: taskModel; realColumnId: string; order: number }[] = []
