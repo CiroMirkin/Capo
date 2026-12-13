@@ -8,12 +8,7 @@ import {
 	isThisArrayOfTypeTaskListInEachColumn,
 	TaskListInEachColumn,
 } from '@/features/tasks/ui/taskList/models/taskListInEachColumn'
-import {
-	emptyTaskBoard,
-	isDefaultTaskBoard,
-	joinTaskListsAndTaskBoard,
-	TaskBoard,
-} from '../model/taskBoard'
+import { isDefaultTaskBoard, joinTaskListsAndTaskBoard, TaskBoard } from '../model/taskBoard'
 import { useTranslation } from 'react-i18next'
 import { useCallback, useMemo } from 'react'
 
@@ -25,7 +20,7 @@ const countTasks = (taskBoardOrLists: TaskListInEachColumn | TaskBoard): number 
 const taskBoardQueryKey = ['taskBoard']
 
 export const useTaskBoardQuery = () => {
-	const { session } = useSession()
+	const { session, isLoading: isSessionLoading } = useSession()
 	const queryClient = useQueryClient()
 
 	const userId = session?.user.id ?? 'guest'
@@ -62,7 +57,8 @@ export const useTaskBoardQuery = () => {
 		queryFn: () => fetchTaskBoard(session, boardId),
 		staleTime: 30000,
 		refetchInterval: 5000, // sync entre pestañas/PCs - polling simple, subir a push (SSE/Pulse) si 5s no alcanza
-		enabled: !!boardId,
+		// Mientras carga la sesión session es null y se leería el tablero de invitado de localStorage
+		enabled: !!boardId && !isSessionLoading,
 		select,
 	})
 
@@ -92,24 +88,24 @@ export const useTaskBoardQuery = () => {
 	})
 
 	/**
-	 * Guarda antes de persistir un `TaskBoard` completo:
-	 * Si el tablero tenía tareas y el snapshot a persistir las deja todas en cero, algo leyó un estado incompleto, entonces Pide confirmación en vez de vaciar en silencio.
-	 *
-	 * Las actualizaciones incrementales (`TaskListInEachColumn`, ej. borrar o archivar una tarea desde la UI) no pasan por este guard: ahí un tablero en cero es una acción intencional del usuario, no un bug de lectura
+	 * Un `TaskBoard` completo que deja en cero un tablero que tenía tareas casi siempre viene de leer un estado incompleto entonces se pide confirmación en vez de vaciarlo en silencio.
+	 * Las actualizaciones incrementales no pasan por esa confirmación porque ahí un tablero en cero es el usuario borrando o archivando su última tarea.
+	 * Sin el tablero real en caché no se guarda nada porque las listas se unirían al tablero por defecto, la UI mostraría sus 3 columnas y el server ubicaría las tareas por posición.
 	 */
 	const updateTaskBoard = useCallback(
 		(
 			updatedTaskBoard: TaskListInEachColumn | TaskBoard,
 			options?: Parameters<typeof rawUpdateTaskBoard>[1]
 		) => {
-			const readPrevious = () =>
-				queryClient.getQueryData<TaskBoard>(fullQueryKey) ?? emptyTaskBoard
+			const readPrevious = () => queryClient.getQueryData<TaskBoard>(fullQueryKey)
+			const warnNotLoaded = () => toast.error(t('task_board.not_loaded_error'))
 
 			const isTaskLists = isThisArrayOfTypeTaskListInEachColumn(updatedTaskBoard)
 			// Se relee al momento de mutar
 			// Si se confirma el toast más tarde, el diff va contra la cache de ese momento.
 			const save = () => {
 				const previous = readPrevious()
+				if (!previous) return warnNotLoaded()
 				const next = isTaskLists
 					? joinTaskListsAndTaskBoard(updatedTaskBoard as TaskListInEachColumn, previous)
 					: (updatedTaskBoard as TaskBoard)
@@ -117,11 +113,10 @@ export const useTaskBoardQuery = () => {
 				rawUpdateTaskBoard({ next, previous }, options)
 			}
 
-			if (
-				!isTaskLists &&
-				countTasks(readPrevious()) > 0 &&
-				countTasks(updatedTaskBoard) === 0
-			) {
+			const previous = readPrevious()
+			if (!previous) return warnNotLoaded()
+
+			if (!isTaskLists && countTasks(previous) > 0 && countTasks(updatedTaskBoard) === 0) {
 				toast.warning(t('task_board.empty_board_warning'), {
 					action: { label: t('task_board.empty_board_confirm_btn'), onClick: save },
 				})

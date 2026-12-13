@@ -151,10 +151,17 @@ cambio ya es esa misma columna.
   `useArchiveNote`, botón de acción) y solo persiste si el usuario confirma.
   Protege contra cualquier caller que arme el snapshot a partir de un
   `useTaskListInEachColumn()` vacío/incompleto (ver Tips/historia).
+- **Sin tablero cargado no se guarda (2026-12-13):** si la cache de la key no
+  tiene el tablero real, `updateTaskBoard` no guarda y muestra
+  `task_board.not_loaded_error`, también cuando se confirma el toast de
+  vaciado más tarde. La query espera a que la sesión termine de cargar.
 
 ## i18next
 
-Sin claves nuevas por este cambio. Las que toca el flujo de alta, en
+Clave nueva (2026-12-13): `task_board.not_loaded_error`, el toast cuando se
+intenta guardar el tablero antes de que cargue.
+
+Las que toca el flujo de alta, en
 `src/shared/i18n/es.json` y `en.json`:
 
 - `new_task_placeholder` — "Nueva tarea..." / "New task..."
@@ -165,6 +172,11 @@ i18next: es el `message` del `BusinessError`, se muestra literal en el `toast`.
 
 ## Tips / historia
 
+- **2026-12-13 — tablero reiniciado a 3 columnas por defecto (llevado desde `main`, #242).** En `main`, con full-sync, una escritura con la cache vacía se unía a `emptyTaskBoard` y `saveTaskBoard` resolvía los placeholders por posición: renombró las columnas a `default_columns.todo`, borró sus tareas y borró la 4ª columna. Reporte de usuario logueado con la pestaña restaurada en segundo plano.
+  - **En `dev` el guardado por diff ya no lo hace destructivo.** Reproducido con el repositorio real: con la cache vacía, listas vacías no generan cambios y una tarea nueva genera solo un `upsertTask` a `todo`, que el server ubica en la primera columna real. Quedaban dos defectos: la tarea ubicada por posición y la UI mostrando las 3 columnas por defecto (el `setQueryData` optimista escribía el tablero unido a `emptyTaskBoard`).
+  - **Fix:** `updateTaskBoard` no guarda sin el tablero real en cache y la query espera a la sesión (mientras carga, `session` es null y se leía el tablero de invitado de `localStorage`).
+  - **No portado:** el rechazo de placeholders en el server sobre un tablero con columnas. Contradice la resolución por posición de `applyTaskBoardChanges` y su test `resuelve placeholders y usa el id real en los upsertTask`, que es una decisión del refactor por diff.
+  - Tests de regresión: `hooks/useTaskBoardQuery.test.tsx` (no guarda mientras el tablero no cargó, no lee el tablero de invitado con la sesión cargando).
 - **2026-09-29 — guardado por diff en vez de full-sync.** El server action
   `saveTaskBoard` reescribía el tablero entero en cada guardado (upsert de
   todas las columnas y tareas + `deleteMany notIn`). Consecuencias: costo
@@ -238,7 +250,7 @@ i18next: es el `message` del `BusinessError`, se muestra literal en el `toast`.
   - **Límite conocido:** `useTaskBoardQuery` (ver 2026-09-17 abajo) tiene el
     mismo patrón (`emptyTaskBoard` como fallback de "no cargó") y solo tiene
     guard de cliente, no server-side. No se tocó en este cambio — mismo
-    hallazgo, pendiente si vuelve a pasar ahí.
+    hallazgo, pendiente si vuelve a pasar ahí. (Pasó: ver 2026-12-13 arriba.)
 - **2026-09-17 — el guard "no vaciar el tablero sin confirmar" bloqueaba
   borrar/archivar la última tarea.** El guard agregado a `updateTaskBoard`
   (ver Persistencia y modelo) no distinguía un snapshot full-sync de una

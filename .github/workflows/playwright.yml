@@ -9,7 +9,8 @@ on:
 jobs:
   test:
     timeout-minutes: 60
-    runs-on: ubuntu-latest
+    # ubuntu-latest pasó a 26.04 y Playwright todavía no instala navegadores ahí
+    runs-on: ubuntu-24.04
 
     env:
       # Los e2e corren en modo invitado (localStorage), pero el middleware de
@@ -30,7 +31,7 @@ jobs:
 
     - uses: actions/setup-node@v4
       with:
-        node-version: lts/*
+        node-version-file: web-app/.nvmrc
         cache: 'npm'
         cache-dependency-path: web-app/package-lock.json
 
