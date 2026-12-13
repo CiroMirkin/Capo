@@ -8,12 +8,7 @@ import {
 	isThisArrayOfTypeTaskListInEachColumn,
 	TaskListInEachColumn,
 } from '@/features/tasks/ui/taskList/models/taskListInEachColumn'
-import {
-	emptyTaskBoard,
-	isDefaultTaskBoard,
-	joinTaskListsAndTaskBoard,
-	TaskBoard,
-} from '../model/taskBoard'
+import { isDefaultTaskBoard, joinTaskListsAndTaskBoard, TaskBoard } from '../model/taskBoard'
 import { useTranslation } from 'react-i18next'
 import { useCallback, useMemo } from 'react'
 
@@ -25,7 +20,7 @@ const countTasks = (taskBoardOrLists: TaskListInEachColumn | TaskBoard): number 
 const taskBoardQueryKey = ['taskBoard']
 
 export const useTaskBoardQuery = () => {
-	const { session } = useSession()
+	const { session, isLoading: isSessionLoading } = useSession()
 	const queryClient = useQueryClient()
 
 	const userId = session?.user.id ?? 'guest'
@@ -62,15 +57,16 @@ export const useTaskBoardQuery = () => {
 		queryFn: () => fetchTaskBoard(session, boardId),
 		staleTime: 30000,
 		refetchInterval: 5000, // sync entre pestañas/PCs - polling simple, subir a push (SSE/Pulse) si 5s no alcanza
-		enabled: !!boardId,
+		// Mientras carga la sesión session es null y se leería el tablero de invitado de localStorage
+		enabled: !!boardId && !isSessionLoading,
 		select,
 	})
 
 	const { mutate: rawUpdateTaskBoard, isPending: isSaving } = useMutation({
 		mutationFn: (updatedTaskBoard: TaskListInEachColumn | TaskBoard) => {
 			if (isThisArrayOfTypeTaskListInEachColumn(updatedTaskBoard)) {
-				const previousTaskBoard =
-					queryClient.getQueryData<TaskBoard>(fullQueryKey) ?? emptyTaskBoard
+				const previousTaskBoard = queryClient.getQueryData<TaskBoard>(fullQueryKey)
+				if (!previousTaskBoard) throw new Error(t('task_board.not_loaded_error'))
 				const newUpdated = joinTaskListsAndTaskBoard(
 					updatedTaskBoard as TaskListInEachColumn,
 					previousTaskBoard
@@ -91,8 +87,8 @@ export const useTaskBoardQuery = () => {
 		},
 		onMutate: async (updatedTaskBoard: TaskListInEachColumn | TaskBoard) => {
 			await queryClient.cancelQueries({ queryKey: fullQueryKey })
-			const previousTaskBoard =
-				queryClient.getQueryData<TaskBoard>(fullQueryKey) ?? emptyTaskBoard
+			const previousTaskBoard = queryClient.getQueryData<TaskBoard>(fullQueryKey)
+			if (!previousTaskBoard) return { previousTaskBoard }
 
 			if (isThisArrayOfTypeTaskListInEachColumn(updatedTaskBoard)) {
 				const newUpdated = joinTaskListsAndTaskBoard(
@@ -117,18 +113,20 @@ export const useTaskBoardQuery = () => {
 	})
 
 	/**
-	 * Guarda antes de un `saveTaskBoard` full-sync
-	 * Si el tablero tenía tareas y el snapshot a persistir las deja todas en cero, algo leyó un estado incompleto, entonces Pide confirmación en vez de vaciar en silencio.
-	 *
-	 * Las actualizaciones incrementales (`TaskListInEachColumn`, ej. borrar o archivar una tarea desde la UI) no pasan por este guard: ahí un tablero en cero es una acción intencional del usuario, no un bug de lectura
+	 * Un full-sync que deja en cero un tablero que tenía tareas casi siempre viene de leer un estado incompleto entonces se pide confirmación en vez de vaciarlo en silencio.
+	 * Las actualizaciones incrementales no pasan por esa confirmación porque ahí un tablero en cero es el usuario borrando o archivando su última tarea.
+	 * Sin el tablero real en caché no se guarda nada porque las listas se unirían al tablero por defecto y el servidor pisaría las columnas reales borrando sus tareas.
 	 */
 	const updateTaskBoard = useCallback(
 		(
 			updatedTaskBoard: TaskListInEachColumn | TaskBoard,
 			options?: Parameters<typeof rawUpdateTaskBoard>[1]
 		) => {
-			const previousTaskBoard =
-				queryClient.getQueryData<TaskBoard>(fullQueryKey) ?? emptyTaskBoard
+			const previousTaskBoard = queryClient.getQueryData<TaskBoard>(fullQueryKey)
+			if (!previousTaskBoard) {
+				toast.error(t('task_board.not_loaded_error'))
+				return
+			}
 
 			const isFullBoardSync = !isThisArrayOfTypeTaskListInEachColumn(updatedTaskBoard)
 

@@ -203,7 +203,8 @@
 
 	"task_board": {
 		"empty_board_warning": "This would clear every task on the board. Are you sure?",
-		"empty_board_confirm_btn": "Clear board"
+		"empty_board_confirm_btn": "Clear board",
+		"not_loaded_error": "The board hasn't finished loading yet. Try again in a moment."
 	},
 
 	"subtasks": {

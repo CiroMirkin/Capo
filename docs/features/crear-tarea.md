@@ -128,10 +128,19 @@ cambio ya es esa misma columna.
   `useArchiveNote`, botón de acción) y solo persiste si el usuario confirma.
   Protege contra cualquier caller que arme el snapshot a partir de un
   `useTaskListInEachColumn()` vacío/incompleto (ver Tips/historia).
+- **Sin tablero cargado no se guarda (2026-12-12):** si la cache de la key no
+  tiene el tablero real, `updateTaskBoard` no guarda y muestra
+  `task_board.not_loaded_error`. La query espera a que la sesión termine de
+  cargar. `saveTaskBoard` rechaza los IDs placeholder (`todo`, `in_progress`,
+  `done`) si el tablero ya tiene columnas persistidas; solo sirven para crear
+  las columnas de un tablero sin ninguna.
 
 ## i18next
 
-Sin claves nuevas por este cambio. Las que toca el flujo de alta, en
+Clave nueva (2026-12-12): `task_board.not_loaded_error` — toast cuando se
+intenta guardar el tablero antes de que cargue.
+
+Las que toca el flujo de alta, en
 `src/shared/i18n/es.json` y `en.json`:
 
 - `new_task_placeholder` — "Nueva tarea..." / "New task..."
@@ -142,6 +151,11 @@ i18next: es el `message` del `BusinessError`, se muestra literal en el `toast`.
 
 ## Tips / historia
 
+- **2026-12-12 — el "límite conocido" de abajo pasó: tablero reiniciado a 3 columnas por defecto.** Reporte de usuario logueado: abrió el navegador con Capo en una pestaña de fondo; al pasar a ella el tablero tenía 3 columnas llamadas `default_columns.todo` (y similares) sin tareas, en lugar de sus 4 columnas. Notas, limbo y archivo quedaron intactos. La pérdida era permanente (también en el celular).
+  - **Causa raíz:** una escritura incremental (`TaskListInEachColumn`) con la cache del tablero vacía. `useTaskBoardQuery` caía a `emptyTaskBoard` (`getQueryData(...) ?? emptyTaskBoard`), lo unía a las listas y mandaba los IDs placeholder. `saveTaskBoard` los resuelve por posición: renombró las 3 primeras columnas con el nombre crudo (`default_columns.todo`), borró sus tareas y borró la 4ª columna por cascada. Los nombres sin traducir prueban que fue el camino incremental: el full-sync usa el tablero ya traducido por `select`. El guard de vaciado no actuó porque el tablero "previo" (el fallback) tenía 0 tareas. Además, la query no esperaba a la sesión: mientras cargaba, leía el tablero de invitado de `localStorage`.
+  - **No reproducido:** qué disparó la escritura sin interacción del usuario. Todas las escrituras pasan por `updateTaskBoard`, así que el arreglo cubre cualquier caller.
+  - **Fix:** el cliente no guarda sin el tablero real en cache, y la query espera a la sesión. El servidor rechaza los placeholders si el tablero ya tiene columnas (backstop, mismo criterio que `saveNotes.ts`).
+  - Tests de regresión: `hooks/useTaskBoardQuery.test.tsx` (no persiste nada si el tablero no cargó) y `api/actions/saveTaskBoard.test.ts`.
 - **2026-09-19 — el guard de vaciado de notas de arriba no cubría el `flush()` al cerrar el sheet.** Reporte de usuario: notas borradas de nuevo, esta vez sin corte de conexión. Reproducido: `NoteInput` inicializa su estado local (`notesValue`) en `''` al montar; si el sheet se cierra (`flush()`) antes de que termine el primer fetch de ese tablero, `notes` todavía es `null` pero `notesValue` ('') es distinto de `null`, así que `saveNotes` no cortaba por el chequeo de "sin cambios" — y el guard de `useNotesQuery.updateNotes` no lo frenaba tampoco: sin datos en cache todavía, `previousNotes` cae al mismo `defaultNotes` ('') que usaría un tablero genuinamente vacío, así que nunca ve "notas no vacías > nuevo valor vacío" y deja pasar el guardado.
   - **Fix:** `NoteInput.saveNotes` corta si `notes === null` (no cargó todavía), además del chequeo de "sin cambios" existente.
   - Test de regresión: `features/notes/ui/NoteInput.race.test.tsx`.
@@ -174,7 +188,7 @@ i18next: es el `message` del `BusinessError`, se muestra literal en el `toast`.
   - **Límite conocido:** `useTaskBoardQuery` (ver 2026-09-17 abajo) tiene el
     mismo patrón (`emptyTaskBoard` como fallback de "no cargó") y solo tiene
     guard de cliente, no server-side. No se tocó en este cambio — mismo
-    hallazgo, pendiente si vuelve a pasar ahí.
+    hallazgo, pendiente si vuelve a pasar ahí. (Pasó: ver 2026-12-12 arriba.)
 - **2026-09-17 — el guard "no vaciar el tablero sin confirmar" bloqueaba
   borrar/archivar la última tarea.** El guard agregado a `updateTaskBoard`
   (ver Persistencia y modelo) no distinguía un snapshot full-sync de una
